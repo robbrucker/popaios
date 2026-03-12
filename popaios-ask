@@ -6,6 +6,9 @@
 
 set -euo pipefail
 
+# Prevent nested Claude Code session errors when launched from a Claude terminal
+unset CLAUDECODE 2>/dev/null || true
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/popaios/config"
 HISTORY_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/popaios/history"
@@ -64,12 +67,11 @@ ask_claude() {
         tokens_flag="--max-turns 1"
     fi
 
-    # Use claude CLI in print mode with no tools for fast responses
+    # Use claude CLI in print mode for fast responses
     claude -p \
         --no-session-persistence \
         $model_flag \
         --system-prompt "$SYSTEM_PROMPT" \
-        --tools "" \
         "$prompt" 2>/dev/null
 }
 

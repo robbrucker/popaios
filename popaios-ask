@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+#
+# popaios-ask — Global AI hotkey script for PopAI OS
+# Pops up a floating prompt, sends it to Claude, shows the response.
+#
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+CONFIG_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/popaios/config"
+HISTORY_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/popaios/history"
+
+# Defaults
+MODEL="sonnet"
+MAX_TOKENS=""
+SYSTEM_PROMPT="You are a helpful AI assistant integrated into the user's desktop. Be concise and direct. Format responses for readability in a GUI window."
+
+# Load config if it exists
+if [[ -f "$CONFIG_FILE" ]]; then
+    source "$CONFIG_FILE"
+fi
+
+# Ensure history dir exists
+mkdir -p "$(dirname "$HISTORY_FILE")"
+
+show_error() {
+    zenity --error --title="PopAI OS" --text="$1" --width=400 2>/dev/null
+}
+
+show_response() {
+    local question="$1"
+    local response="$2"
+
+    # Save to history
+    echo "$(date -Iseconds)|$(echo "$question" | tr '\n' ' ')" >> "$HISTORY_FILE"
+
+    # Show response in a scrollable text window
+    echo "$response" | zenity --text-info \
+        --title="PopAI OS — Response" \
+        --width=700 \
+        --height=500 \
+        --font="monospace 11" \
+        2>/dev/null
+}
+
+get_prompt() {
+    zenity --entry \
+        --title="PopAI OS" \
+        --text="Ask AI anything:" \
+        --width=500 \
+        2>/dev/null
+}
+
+ask_claude() {
+    local prompt="$1"
+    local model_flag=""
+    local tokens_flag=""
+
+    if [[ -n "$MODEL" ]]; then
+        model_flag="--model $MODEL"
+    fi
+
+    if [[ -n "$MAX_TOKENS" ]]; then
+        tokens_flag="--max-turns 1"
+    fi
+
+    # Use claude CLI in print mode with no tools for fast responses
+    claude -p \
+        --no-session-persistence \
+        $model_flag \
+        --system-prompt "$SYSTEM_PROMPT" \
+        --tools "" \
+        "$prompt" 2>/dev/null
+}
+
+main() {
+    # Get the user's question
+    local prompt
+    prompt=$(get_prompt) || exit 0
+
+    # Don't proceed if empty
+    if [[ -z "${prompt// /}" ]]; then
+        exit 0
+    fi
+
+    # Show a "thinking" notification
+    notify-send -a "PopAI OS" -i dialog-information "PopAI OS" "Thinking..." -t 30000 &
+    local notify_pid=$!
+
+    # Ask Claude
+    local response
+    if response=$(ask_claude "$prompt"); then
+        # Dismiss the thinking notification
+        notify-send -a "PopAI OS" -i dialog-information "PopAI OS" "Done!" -t 1000
+
+        if [[ -z "$response" ]]; then
+            show_error "No response received from AI."
+        else
+            show_response "$prompt" "$response"
+        fi
+    else
+        notify-send -a "PopAI OS" -i dialog-error "PopAI OS" "Error getting response" -t 3000
+        show_error "Failed to get a response from Claude. Make sure Claude Code is authenticated."
+    fi
+}
+
+main "$@"
